@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>TÜYK - 2D Jett Poligonu</title>
+    <style>
+        body { margin: 0; background: #11141a; color: white; font-family: 'Segoe UI', sans-serif; text-align: center; }
+        canvas { background: #1f2326; display: block; margin: 20px auto; border: 3px solid #ff4655; border-radius: 4px; }
+        .ui-konteyner { font-size: 18px; margin-top: 10px; }
+        span { color: #ff4655; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h1>Mini Jett 2D Poligonu</h1>
+    <canvas id="oyunAlani" width="800" height="450"></canvas>
+    
+    <div class="ui-konteyner">
+        Hareket: <b>WASD</b> | Yetenekler: <b>[E] Dash</b> - <b>[C] Duman</b> <br><br>
+        Anlık Skor: <span id="skorYazisi">0</span>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('oyunAlani');
+        const ctx = canvas.getContext('2d');
+
+        // Jett Karakter Özellikleri
+        let jett = {
+            x: 100, y: 225, r: 15, hiz: 4,
+            dx: 0, dy: 0,
+            dashYapiyorMu: false, dashBekleme: false
+        };
+
+        let dumanlar = [];
+        let hedefler = [{ x: 600, y: 150, r: 12 }, { x: 650, y: 300, r: 12 }];
+        let skor = 0;
+
+        // Tuş Dinleyicileri
+        let tuslar = {};
+        window.addEventListener('keydown', e => tuslar[e.key.toLowerCase()] = true);
+        window.addEventListener('keyup', e => tuslar[e.key.toLowerCase()] = false);
+
+        // Yetenek Tetiklemeleri
+        window.addEventListener('keydown', e => {
+            // E Tuşu - Dash (Hızla ileri fırlama)
+            if (e.key.toLowerCase() === 'e' && !jett.dashYapiyorMu && !jett.dashBekleme) {
+                jett.dashYapiyorMu = true;
+                jett.dashBekleme = true;
+                jett.hiz = 16; // Dash hızı
+
+                setTimeout(() => {
+                    jett.hiz = 4; // Normal hıza dön
+                    jett.dashYapiyorMu = false;
+                }, 150);
+
+                setTimeout(() => jett.dashBekleme = false, 1500); // 1.5 saniye cooldown
+            }
+
+            // C Tuşu - Bulut Fırlat
+            if (e.key.toLowerCase() === 'c') {
+                dumanlar.push({ x: jett.x, y: jett.y, r: 5, maxR: 35, hizX: 6 });
+            }
+        });
+
+        function guncelle() {
+            // WASD Hareket Yönleri
+            jett.dx = 0; jett.dy = 0;
+            if (tuslar['w']) jett.dy = -1;
+            if (tuslar['s']) jett.dy = 1;
+            if (tuslar['a']) jett.dx = -1;
+            if (tuslar['d']) jett.dx = 1;
+
+            // Pozisyonu Güncelle
+            jett.x += jett.dx * jett.hiz;
+            jett.y += jett.dy * jett.hiz;
+
+            // Ekran Sınırları Kontrolü
+            jett.x = Math.max(jett.r, Math.min(canvas.width - jett.r, jett.x));
+            jett.y = Math.max(jett.r, Math.min(canvas.height - jett.r, jett.y));
+
+            // Dumanları İlerlet ve Büyüt
+            dumanlar.forEach(duman => {
+                if (duman.r < duman.maxR) {
+                    duman.x += duman.hizX;
+                    duman.r += 0.4;
+                }
+            });
+
+            // Çarpışma Kontrolü (Hedefleri Vurma)
+            hedefler.forEach(hedef => {
+                let mesafe = Math.hypot(jett.x - hedef.x, jett.y - hedef.y);
+                // Jett hedefe değerse (veya içinden dash ile geçerse)
+                if (mesafe < jett.r + hedef.r) {
+                    skor += 10;
+                    document.getElementById('skorYazisi').innerText = skor;
+                    
+                    // Hedefi yeni rastgele yere ışınla
+                    hedef.x = Math.random() * (canvas.width - 300) + 200;
+                    hedef.y = Math.random() * (canvas.height - 100) + 50;
+
+                    // Python Sunucusuna Skoru Post Et
+                    fetch('/api/skor-kaydet', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ oyuncu: 'Jett_Aries', skor: skor })
+                    });
+                }
+            });
+        }
+
+        function ciz() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Hedefleri Çiz (Kırmızı Noktalar)
+            hedefler.forEach(hedef => {
+                ctx.beginPath();
+                ctx.arc(hedef.x, hedef.y, hedef.r, 0, Math.PI * 2);
+                ctx.fillStyle = '#ff4655';
+                ctx.fill();
+                ctx.closePath();
+            });
+
+            // Jett'in Sis Bulutlarını Çiz
+            dumanlar.forEach(duman => {
+                ctx.beginPath();
+                ctx.arc(duman.x, duman.y, duman.r, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(180, 220, 255, 0.35)';
+                ctx.fill();
+                ctx.closePath();
+            });
+
+            // Jett'i Çiz (Dash atarken mavi/cyan, normalde beyaz)
+            ctx.beginPath();
+            ctx.arc(jett.x, jett.y, jett.r, 0, Math.PI * 2);
+            ctx.fillStyle = jett.dashYapiyorMu ? '#00f3ff' : '#ffffff';
+            ctx.fill();
+            ctx.closePath();
+        }
+
+        function oyunDongusu() {
+            guncelle();
+            ciz();
+            requestAnimationFrame(oyunDongusu);
+        }
+
+        oyunDongusu();
+    </script>
+</body>
+</html>
